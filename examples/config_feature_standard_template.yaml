@@ -1,0 +1,373 @@
+# 三方特征类测试标准模板
+# 使用方式：
+# 1. 复制本文件为 examples/config_feature_<company>.yaml
+# 2. 修改“必改项”：任务名、输出目录、拼接总表、候选特征、benchmark、渠道、时间窗口、报告名称
+# 3. 运行：.\.venv-local\Scripts\python.exe -m third_party_agent.cli run examples\config_feature_<company>.yaml
+#
+# 当前特征类流程：
+# 1. 从已拼接总表读取样本、标签、benchmark、三方特征、画像字段
+# 2. 对 candidate_features 计算覆盖度和 IV
+# 3. 按 min_coverage、iv_threshold、max_features 筛选特征
+# 4. 用筛选后的特征训练 new_score
+# 5. 自动复用分数类流程，把 new_score 当作三方分输出标准报告
+
+task:
+  # 必改：任务名会影响输出目录、报告文件名、摘要文件名
+  task_name: "company_feature_test"
+  task_type: "feature"
+  # 通常使用 mob3_30；如需其他目标，只改这里
+  label_y: "mob3_30"
+  time_col: "decision_time"
+  channel_col: "qudao3"
+  id_col: "order_number"
+  # 可选：如果表里有防穿越/样本标签列，并需要 split.exclude_labels 生效，填该列名
+  # sample_label_col: "order_rank_label"
+
+paths:
+  # 必改：建议每家公司/每批次单独目录
+  output_dir: "../outputs/company_feature_test"
+
+data_sources:
+  joined:
+    # 已拼接总表推荐 odps；本地验证可改为 parquet/csv/excel/feather
+    type: "odps"
+    config: "../odps_config.ini"
+    project: "your_project"
+    # 必改：MaxCompute 拼接总表，格式可写 project.table 或 table
+    table: "your_project.your_joined_feature_table"
+    # 可选：推荐排除空渠道、复贷等不参与本次新客评估的样本
+    where: "qudao3 is not null and qudao3 <> '复贷'"
+    # 可选：字段很多且不确定时可删除 columns，默认读取全表；正式任务建议显式列出，减少下载时间
+    columns:
+      - "order_number"
+      - "decision_mth"
+      - "decision_time"
+      - "huisu_label"
+      - "qudao3"
+      - "qudao3_act"
+      - "final_amt"
+      - "due_amt"
+      - "sample_type"
+      - "百融m3非银多头"
+      - "同盾m3非银多头"
+      - "高额信用卡数量"
+      - "高额信用卡占比"
+      - "信用卡平均额度"
+      - "是否有信用卡"
+      - "白户等级"
+      - "是否白户"
+      - "负债"
+      - "是否高负债"
+      - "同盾多头7d_12m"
+      - "百融非银多头7d_12m"
+      - "本科以上学历"
+      - "已婚"
+      - "有房贷"
+      - "education_int"
+      - "monthly_income_int"
+      - "benchmark_all"
+      - "benchmark_api"
+      - "benchmark_xxl"
+      - "benchmark_app"
+      # 必改：三方返回的候选特征字段，可按实际数量增删
+      - "third_feature_1"
+      - "third_feature_2"
+      - "third_feature_3"
+      - "third_feature_4"
+      - "third_feature_5"
+      - "mob1_30"
+      - "mob2_30"
+      - "mob3_30"
+      - "mob4_30"
+      - "mob5_30"
+      - "mob6_30"
+      - "mob7_30"
+      - "mob8_30"
+      - "mob9_30"
+      - "mob10_30"
+      - "mob11_30"
+      - "mob12_30"
+      # 金额逾期需要这些字段；不用金额逾期可删除
+      - "mob1_30_amt"
+      - "mob2_30_amt"
+      - "mob3_30_amt"
+
+# 注意：当前特征类流程内部会复用分数类流程，仍需要 join.keys 兼容配置。
+# 使用已拼接总表时不会重新 join，但不要删除这一段。
+join:
+  keys: ["order_number"]
+
+# 可选：当公司字段名和标准字段名不同，只改这里，不改代码
+field_aliases:
+  order_number: ["order_no", "apply_no", "serial_no"]
+  decision_time: ["apply_time", "created_time", "loan_time"]
+  qudao3: ["channel", "channel_name"]
+  sample_type: ["score_ee5_sample_type_1"]
+  final_amt: ["额度", "credit_amt"]
+  due_amt: ["金额", "loan_amt"]
+
+# 可选：公司没有 24 客群字段时，默认全量样本都视为 sample_type=1；
+# 如果有真实 sample_type 字段，则不会覆盖真实字段。
+field_defaults:
+  sample_type: 1
+
+# 通用缺失值。默认会清洗非分数字段；new_score 和 benchmark 是否保留特殊缺失码由 score_test 配置控制。
+missing_values: ["", -1, -999, 999]
+
+feature_test:
+  # 必改：三方候选特征。
+  # 推荐显式列出，避免把 benchmark、画像字段或标签误当候选特征。
+  candidate_features:
+    - "third_feature_1"
+    - "third_feature_2"
+    - "third_feature_3"
+    - "third_feature_4"
+    - "third_feature_5"
+
+  # 如果三方特征很多，也可以改为：
+  # candidate_features: "auto"
+  # 使用 auto 时务必维护 exclude_cols，避免泄露标签或引入 benchmark。
+  exclude_cols:
+    - "order_number"
+    - "decision_mth"
+    - "decision_time"
+    - "huisu_label"
+    - "qudao3"
+    - "qudao3_act"
+    - "sample_type"
+    - "final_amt"
+    - "due_amt"
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+    - "mob8_30"
+    - "mob9_30"
+    - "mob10_30"
+    - "mob11_30"
+    - "mob12_30"
+    - "mob1_30_amt"
+    - "mob2_30_amt"
+    - "mob3_30_amt"
+    - "benchmark_api"
+    - "benchmark_xxl"
+    - "benchmark_app"
+    - "benchmark_all"
+    - "百融m3非银多头"
+    - "同盾m3非银多头"
+    - "高额信用卡数量"
+    - "高额信用卡占比"
+    - "信用卡平均额度"
+    - "是否有信用卡"
+    - "白户等级"
+    - "是否白户"
+    - "负债"
+    - "是否高负债"
+    - "同盾多头7d_12m"
+    - "百融非银多头7d_12m"
+    - "本科以上学历"
+    - "已婚"
+    - "有房贷"
+    - "education_int"
+    - "monthly_income_int"
+
+  # IV 分箱数、覆盖度和 IV 阈值；筛选结果输出到 feature/feature_iv_coverage.xlsx
+  iv_bins: 10
+  min_coverage: 0.2
+  iv_threshold: 0.02
+  max_features: 80
+
+score_test:
+  # 特征类会自动生成 new_score，并把 score_test.target_scores 覆盖成 ["new_score"]；
+  # 因此这里不用配置原始三方分字段。
+  preserve_score_missing_markers: true
+  vintage_filter_benchmark: true
+  vintage_filter_benchmark_markers: true
+  vintage_prefilter_first_target_score: true
+  vintage_drop_duplicates: false
+  blender_filter_benchmark: true
+
+  # 大盘 LGB 组合分参数：用于 new_score + benchmark 的组合增益
+  blender_params:
+    objective: "binary"
+    boosting_type: "gbdt"
+    metric: "binary_logloss"
+    max_depth: 2
+    learning_rate: 0.02
+    num_iterations: 150
+    max_bin: 150
+    num_leaves: 4
+    min_data_in_leaf: 10
+    min_sum_hessian_in_leaf: 0.1
+    bagging_fraction: 0.8
+    bagging_freq: 3
+    feature_fraction: 0.8
+    lambda_l1: 2
+    lambda_l2: 2
+    min_gain_to_split: 1
+    verbose: -1
+    random_state: 27
+
+  # 24 LGB 组合分参数
+  blender_24_params:
+    objective: "binary"
+    boosting_type: "gbdt"
+    metric: "binary_logloss"
+    max_depth: 3
+    learning_rate: 0.01
+    num_iterations: 300
+    max_bin: 150
+    num_leaves: 31
+    min_data_in_leaf: 10
+    min_sum_hessian_in_leaf: 0.1
+    bagging_fraction: 0.8
+    bagging_freq: 3
+    feature_fraction: 0.8
+    lambda_l1: 2
+    lambda_l2: 2
+    min_gain_to_split: 1
+    verbose: -1
+    random_state: 27
+
+  # LR 增益参数：用于大盘lr增益、24lr增益
+  blender_lr_params:
+    random_state: 27
+    max_iter: 1500
+    C: 0.2
+    solver: "lbfgs"
+    class_weight: "balanced"
+    penalty: "l2"
+
+  # 必改：不同渠道对应的 A9/benchmark 概率分
+  benchmark_by_channel:
+    api: "benchmark_api"
+    信息流: "benchmark_xxl"
+    APP自然流量: "benchmark_app"
+
+  channels: ["api", "信息流", "APP自然流量"]
+
+  # Vintage/增益训练使用的渠道归并口径
+  channel_groups:
+    api: ["API", "api拉回app"]
+    信息流: ["信息流", "短信", "H5渠道"]
+    APP自然流量: ["APP自然流量"]
+
+  mob_list:
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+    - "mob8_30"
+    - "mob9_30"
+    - "mob10_30"
+    - "mob11_30"
+    - "mob12_30"
+
+portrait:
+  bins: 10
+  bins_by_channel:
+    api: 20
+  ascending: false
+  binning_method: "qcut"
+
+  # 特征类最终报告中的三方分名为 new_score
+  primary_combo_score: "new_score"
+  combo_display_suffix: "+A9"
+  score_source_channel: "api"
+  prefilter_scores:
+    - "new_score"
+
+  channel_groups:
+    api: ["API"]
+    信息流: ["信息流"]
+    APP自然流量: ["APP自然流量"]
+
+  label_cols:
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+  primary_filter_col: "mob1_30"
+  secondary_filter_col: "mob3_30"
+
+  sample_type_col: "sample_type"
+  sample_type_values: [1]
+
+  profile_cols:
+    - "final_amt"
+    - "百融m3非银多头"
+    - "同盾m3非银多头"
+    - "education_int"
+    - "monthly_income_int"
+    - "benchmark_all"
+    - "本科以上学历"
+    - "已婚"
+    - "有房贷"
+    - "高额信用卡数量"
+    - "高额信用卡占比"
+    - "信用卡平均额度"
+    - "是否有信用卡"
+    - "白户等级"
+    - "是否白户"
+    - "负债"
+    - "是否高负债"
+    - "同盾多头7d_12m"
+    - "百融非银多头7d_12m"
+
+split:
+  # 必改：训练和 OOT 时间；特征拟合分、组合增益都使用这组时间
+  train_start: "2024-10-01"
+  train_end: "2025-09-01"
+  oot_start: "2025-09-01"
+  validation_method: "random"
+  validation_frac: 0.2
+  random_seed: 0
+  exclude_labels: []
+
+report_windows:
+  portrait_start: "2025-09-01"
+  portrait_end: "2025-11-30"
+  portrait24_start: "2025-09-01"
+  portrait24_end: "2025-11-30"
+  vintage_start: "2025-09-01"
+  vintage_end: "2026-03-31"
+  cross_start: "2025-09-01"
+  cross_end: "2026-03-31"
+
+cross_analysis:
+  label_cols:
+    - "mob1_30"
+    - "mob3_30"
+  base_filter_col: "mob1_30"
+  benchmark_bins: 5
+  score_bins: 5
+
+amount_overdue:
+  enabled: false
+  denominator_col: "due_amt"
+  denominator_divisor: 100
+  bins: 10
+  mob_windows: [1, 3]
+
+standard_reports:
+  # 当前推荐模式：从本次 joined table 计算结果，再套标准 16-sheet 样式
+  enabled: false
+  style_from_generic: true
+  use_existing_only: false
+  company_name: "公司名"
+  folder_name: "公司名联合数据建模"
+  template_path: "data/your_template.xlsx"
+  include_reference_sheet: false
+  apply_color_scales: true
+
+  # 可选：限制增益 sheet 展示 MOB 列；不填则使用 score_test.mob_list 并自动裁剪无值列
+  # gain_mob_cols: ["mob1_30", "mob2_30", "mob3_30", "mob4_30", "mob5_30", "mob6_30"]

@@ -1,0 +1,96 @@
+task:
+  task_name: "demo_feature_test"
+  task_type: "feature"
+  label_y: "mob3_30"
+  time_col: "decision_time"
+  channel_col: "qudao3"
+  id_col: "order_number"
+
+paths:
+  output_dir: "../outputs/demo_feature_test"
+
+data_sources:
+  base:
+    type: "csv"
+    path: "data/demo_base.csv"
+    encoding: "utf-8-sig"
+  third_party:
+    type: "csv"
+    path: "data/demo_third_features.csv"
+    encoding: "utf-8-sig"
+
+join:
+  keys: ["order_number"]
+
+missing_values: ["", -1, -999, 999]
+
+feature_test:
+  candidate_features:
+    - "tp_feat_signal_1"
+    - "tp_feat_signal_2"
+    - "tp_feat_base_corr"
+    - "tp_feat_noise_1"
+    - "tp_feat_noise_2"
+  exclude_cols:
+    - "order_number"
+    - "random_id"
+    - "decision_time"
+    - "qudao3"
+    - "label"
+  iv_threshold: 0.02
+  min_coverage: 0.2
+  max_features: 20
+
+score_test:
+  benchmark_by_channel:
+    ALL: "benchmark_all"
+    api: "benchmark_api"
+    信息流: "benchmark_xxl"
+  channels: ["ALL", "api", "信息流", "短信", "APP自然流量"]
+  channel_groups:
+    api: ["API"]
+  mob_list:
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+    - "mob8_30"
+    - "mob9_30"
+    - "mob10_30"
+    - "mob11_30"
+    - "mob12_30"
+
+portrait:
+  bins: 10
+  bins_by_channel:
+    api: 20
+  primary_filter_col: "mob1_30"
+  secondary_filter_col: "mob3_30"
+  sample_type_col: "sample_type"
+  sample_type_values: [1]
+  profile_cols:
+    - "人行"
+    - "education_int"
+    - "monthly_income_int"
+    - "百融m3非银多头"
+    - "同盾m3非银多头"
+    - "额度"
+    - "金额"
+    - "已婚"
+    - "有房贷"
+    - "本科以上学历"
+
+split:
+  train_start: "2025-01-01"
+  train_end: "2025-08-31"
+  oot_start: "2025-09-01"
+  exclude_labels: ["防穿越"]
+
+standard_reports:
+  enabled: false
+  style_from_generic: true
+  template_path: "data/demo_template.xlsx"
+  folder_name: "demo联合数据建模"

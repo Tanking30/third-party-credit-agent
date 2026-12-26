@@ -1,0 +1,21 @@
+[project]
+name = "third-party-credit-agent"
+version = "0.1.0"
+description = "Standard automated third-party credit testing agent."
+requires-python = ">=3.9"
+dependencies = [
+  "numpy",
+  "openpyxl",
+  "pandas",
+  "pyarrow",
+  "pyyaml",
+  "scikit-learn",
+  "matplotlib",
+  "xlsxwriter",
+]
+
+[tool.setuptools]
+packages = ["third_party_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

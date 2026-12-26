@@ -1,0 +1,320 @@
+# 三方分数类测试标准模板
+# 使用方式：
+# 1. 复制本文件为 examples/config_score_<company>.yaml
+# 2. 只改“必改项”和本公司特殊字段
+# 3. 运行：.\.venv-local\Scripts\python.exe -m third_party_agent.cli run examples\config_score_<company>.yaml
+
+task:
+  # 必改：任务名会影响输出目录、报告文件名、摘要文件名
+  task_name: "company_score_test"
+  task_type: "score"
+  # 通常使用 mob3_30；如果要用其他建模目标，只改这里
+  label_y: "mob3_30"
+  time_col: "decision_time"
+  channel_col: "qudao3"
+  id_col: "order_number"
+  # 可选：如果表里有防穿越/样本标签列，并需要 split.exclude_labels 生效，填该列名
+  # sample_label_col: "order_rank_label"
+
+paths:
+  # 必改：建议每家公司/每批次单独目录
+  output_dir: "../outputs/company_score_test"
+
+data_sources:
+  joined:
+    # 已拼接总表推荐 odps；本地验证可改为 parquet/csv/excel/feather
+    type: "odps"
+    config: "../odps_config.ini"
+    project: "your_project"
+    # 必改：MaxCompute 拼接总表，格式可写 project.table 或 table
+    table: "your_project.your_joined_table"
+    # 可选：推荐排除空渠道、复贷等不参与本次新客评估的样本
+    where: "qudao3 is not null and qudao3 <> '复贷'"
+    # 可选：字段很多且不确定时可删除 columns，默认读取全表；正式任务建议显式列出，减少下载时间
+    columns:
+      - "order_number"
+      - "decision_mth"
+      - "decision_time"
+      - "huisu_label"
+      - "qudao3"
+      - "qudao3_act"
+      - "final_amt"
+      - "due_amt"
+      - "sample_type"
+      - "百融m3非银多头"
+      - "同盾m3非银多头"
+      - "高额信用卡数量"
+      - "高额信用卡占比"
+      - "信用卡平均额度"
+      - "是否有信用卡"
+      - "白户等级"
+      - "是否白户"
+      - "负债"
+      - "是否高负债"
+      - "同盾多头7d_12m"
+      - "百融非银多头7d_12m"
+      - "本科以上学历"
+      - "已婚"
+      - "有房贷"
+      - "education_int"
+      - "monthly_income_int"
+      - "benchmark_all"
+      - "benchmark_api"
+      - "benchmark_xxl"
+      - "benchmark_app"
+      - "third_score_1"
+      - "third_score_2"
+      - "mob1_30"
+      - "mob2_30"
+      - "mob3_30"
+      - "mob4_30"
+      - "mob5_30"
+      - "mob6_30"
+      - "mob7_30"
+      - "mob8_30"
+      - "mob9_30"
+      - "mob10_30"
+      - "mob11_30"
+      - "mob12_30"
+      # 金额逾期需要这些字段；不用金额逾期可删除
+      - "mob1_30_amt"
+      - "mob2_30_amt"
+      - "mob3_30_amt"
+
+# 可选：当公司字段名和标准字段名不同，只改这里，不改代码
+field_aliases:
+  order_number: ["order_no", "apply_no", "serial_no"]
+  decision_time: ["apply_time", "created_time", "loan_time"]
+  qudao3: ["channel", "channel_name"]
+  sample_type: ["score_ee5_sample_type_1"]
+  final_amt: ["额度", "credit_amt"]
+  due_amt: ["金额", "loan_amt"]
+
+# 可选：公司没有 24 客群字段时，默认全量样本都视为 sample_type=1；
+# 如果有真实 sample_type 字段，则不会覆盖真实字段。
+field_defaults:
+  sample_type: 1
+
+# 通用缺失值。默认会清洗非分数字段；分数和 benchmark 是否保留 999/-999 由 score_test.preserve_score_missing_markers 控制。
+missing_values: ["", -1, -999, 999]
+
+score_test:
+  # 必改：本次待测三方分，可以 1 个或多个；报告会自动按数量生成分数块和交叉表
+  target_scores:
+    - "third_score_1"
+    - "third_score_2"
+
+  # 推荐保持 true：与现有 notebook 逻辑一致，训练时保留三方分/benchmark 的特殊缺失码；
+  # Vintage/增益前再按 benchmark 非空、非缺失码过滤。
+  preserve_score_missing_markers: true
+  vintage_filter_benchmark: true
+  vintage_filter_benchmark_markers: true
+  vintage_prefilter_first_target_score: true
+  # 如需显式控制 Vintage 样本必须哪些三方分非空，可打开：
+  # vintage_prefilter_scores: ["third_score_1"]
+  vintage_drop_duplicates: false
+
+  # 组合分训练前过滤 benchmark 非空，推荐保持 true
+  blender_filter_benchmark: true
+
+  # 大盘 LGB 组合分参数：腾讯大盘 notebook 当前口径
+  blender_params:
+    objective: "binary"
+    boosting_type: "gbdt"
+    metric: "binary_logloss"
+    max_depth: 2
+    learning_rate: 0.02
+    num_iterations: 150
+    max_bin: 150
+    num_leaves: 4
+    min_data_in_leaf: 10
+    min_sum_hessian_in_leaf: 0.1
+    bagging_fraction: 0.8
+    bagging_freq: 3
+    feature_fraction: 0.8
+    lambda_l1: 2
+    lambda_l2: 2
+    min_gain_to_split: 1
+    verbose: -1
+    random_state: 27
+
+  # 24 LGB 组合分参数：腾讯/旷视 24 报告口径
+  blender_24_params:
+    objective: "binary"
+    boosting_type: "gbdt"
+    metric: "binary_logloss"
+    max_depth: 3
+    learning_rate: 0.01
+    num_iterations: 300
+    max_bin: 150
+    num_leaves: 31
+    min_data_in_leaf: 10
+    min_sum_hessian_in_leaf: 0.1
+    bagging_fraction: 0.8
+    bagging_freq: 3
+    feature_fraction: 0.8
+    lambda_l1: 2
+    lambda_l2: 2
+    min_gain_to_split: 1
+    verbose: -1
+    random_state: 27
+
+  # LR 增益参数：用于大盘lr增益、24lr增益
+  blender_lr_params:
+    random_state: 27
+    max_iter: 1500
+    C: 0.2
+    solver: "lbfgs"
+    class_weight: "balanced"
+    penalty: "l2"
+
+  # 必改：不同渠道对应的 A9/benchmark 概率分
+  benchmark_by_channel:
+    api: "benchmark_api"
+    信息流: "benchmark_xxl"
+    APP自然流量: "benchmark_app"
+
+  # 报告输出渠道。key 要和 benchmark_by_channel 对齐
+  channels: ["api", "信息流", "APP自然流量"]
+
+  # Vintage/增益训练使用的渠道归并口径
+  channel_groups:
+    api: ["API", "api拉回app"]
+    信息流: ["信息流", "短信", "H5渠道"]
+    APP自然流量: ["APP自然流量"]
+
+  mob_list:
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+    - "mob8_30"
+    - "mob9_30"
+    - "mob10_30"
+    - "mob11_30"
+    - "mob12_30"
+
+portrait:
+  # 画像分箱数量；api 通常 20，其他渠道默认 10
+  bins: 10
+  bins_by_channel:
+    api: 20
+  # 旷视类报告常用 qcut + 分数越大越坏；腾讯可保持 rank + ascending true，按标准报告调
+  ascending: false
+  binning_method: "qcut"
+
+  # 画像 sheet 中优先展示哪个三方分的组合分；不填时默认最后一个 target_score
+  primary_combo_score: "third_score_2"
+  combo_display_suffix: "+A9"
+  # 可选：画像使用哪个渠道的 benchmark/组合分作为横向分数块来源
+  score_source_channel: "api"
+  # 可选：画像中按分数过滤样本，默认使用第一个 target_score
+  prefilter_scores:
+    - "third_score_1"
+
+  # 画像 sheet 使用精确渠道口径；不配置时默认取 score_test.channel_groups 的第一个物理渠道
+  channel_groups:
+    api: ["API"]
+    信息流: ["信息流"]
+    APP自然流量: ["APP自然流量"]
+
+  label_cols:
+    - "mob1_30"
+    - "mob2_30"
+    - "mob3_30"
+    - "mob4_30"
+    - "mob5_30"
+    - "mob6_30"
+    - "mob7_30"
+  primary_filter_col: "mob1_30"
+  secondary_filter_col: "mob3_30"
+
+  # 画像24和 24 增益使用 sample_type 过滤
+  sample_type_col: "sample_type"
+  sample_type_values: [1]
+
+  # 必改/可选：需要进画像 sheet 的用户画像字段；不存在的字段会自动跳过
+  profile_cols:
+    - "final_amt"
+    - "百融m3非银多头"
+    - "同盾m3非银多头"
+    - "education_int"
+    - "monthly_income_int"
+    - "benchmark_all"
+    - "本科以上学历"
+    - "已婚"
+    - "有房贷"
+    - "高额信用卡数量"
+    - "高额信用卡占比"
+    - "信用卡平均额度"
+    - "是否有信用卡"
+    - "白户等级"
+    - "是否白户"
+    - "负债"
+    - "是否高负债"
+    - "同盾多头7d_12m"
+    - "百融非银多头7d_12m"
+
+split:
+  # 必改：训练和 OOT 时间；validation 使用 notebook 的随机 20%
+  train_start: "2024-10-01"
+  train_end: "2025-09-01"
+  oot_start: "2025-09-01"
+  validation_method: "random"
+  validation_frac: 0.2
+  random_seed: 0
+  # 可选：如 task.sample_label_col 配了防穿越字段，可在这里排除
+  exclude_labels: []
+
+report_windows:
+  # 画像观察窗口
+  portrait_start: "2025-09-01"
+  portrait_end: "2025-11-30"
+  portrait24_start: "2025-09-01"
+  portrait24_end: "2025-11-30"
+  # 增益/Vintage 和交叉分析窗口；报告会自动删除无值 MOB 列
+  vintage_start: "2025-09-01"
+  vintage_end: "2026-03-31"
+  cross_start: "2025-09-01"
+  cross_end: "2026-03-31"
+
+cross_analysis:
+  # 交叉分析 y 标，数量可变；不配置时使用 portrait.primary_filter_col 和 secondary_filter_col
+  label_cols:
+    - "mob1_30"
+    - "mob3_30"
+  base_filter_col: "mob1_30"
+  benchmark_bins: 5
+  score_bins: 5
+
+amount_overdue:
+  # 不需要金额逾期时保持 false；需要时确保 mobN_30_amt 和 denominator_col 存在
+  enabled: false
+  denominator_col: "due_amt"
+  denominator_divisor: 100
+  bins: 10
+  mob_windows: [1, 3]
+
+standard_reports:
+  # 当前推荐模式：从本次 joined table 计算结果，再套标准 16-sheet 样式
+  enabled: false
+  style_from_generic: true
+  use_existing_only: false
+  company_name: "公司名"
+  folder_name: "公司名联合数据建模"
+  # 必改：用于复制框线、色阶、sheet 布局的模板报告。可用旷视/腾讯任一标准样式文件。
+  template_path: "data/your_template.xlsx"
+  include_reference_sheet: false
+  apply_color_scales: true
+
+  # 可选：限制增益 sheet 展示 MOB 列；不填则使用 score_test.mob_list 并自动裁剪无值列
+  # gain_mob_cols: ["mob1_30", "mob2_30", "mob3_30", "mob4_30", "mob5_30", "mob6_30"]
+
+  # 已有 notebook/report_generator 明细报告时才用 use_existing_only 模式：
+  # enabled: true
+  # style_from_generic: false
+  # use_existing_only: true
+  # report_dir: "D:/工作资料/.../公司名联合数据建模"
